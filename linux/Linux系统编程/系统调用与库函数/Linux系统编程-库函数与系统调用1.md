@@ -404,6 +404,11 @@
       #define st_ctime st_ctim.tv_sec
    };
    
+   struct timespec {
+       time_t tv_sec;        /* 秒 */
+       long   tv_nsec;       /* 纳秒 */
+   };
+   
    //宏定义以及用来判断文件属性的宏函数
    
    //文件类型的宏定义：

@@ -18,29 +18,22 @@ typedef struct {
 mf_t *mf_buf[MYTBF_BUFSIZ];
 static pthread_mutex_t mtx[MYTBF_BUFSIZ];
 
-static int get_free_pos();
+static int get_free_pos_unlocked(void);
 static int min(const int x,const int y);
 static void *th_handler(void *);
-static int max(const int x,const int y);
 static void init_tbf(void);
-static int init;
-
+static pthread_once_t once_init = PTHREAD_ONCE_INIT;
 static pthread_t trd;
-static pthread_mutex_t run_mtx = PTHREAD_MUTEX_INITIALIZER;
-static volatile int running = 1;
 
 mytbf_t *mytbf_init(int cps,int burst){
     mf_t *mf;
     int pos;
 
     //初始化线程与定时任务
-    if(!init){
-        init = 1;
-        init_tbf();
-    }
+    pthread_once(&once_init,init_tbf);
 
     //获取桶的空余位置
-    if((pos = get_free_pos()) == -1)
+    if((pos = get_free_pos_unlocked()) == -1)
         return NULL;
     //有空余位置，申请空间，准备放入桶
     mf = malloc(sizeof(mf_t));
@@ -119,11 +112,8 @@ static void *th_handler(void* arg){
     ctime.tv_sec = 1;
     ctime.tv_nsec = 0;
 
-    pthread_mutex_lock(&run_mtx);
-    while(running)
+    while(1)
     {
-        pthread_mutex_unlock(&run_mtx);
-
         for(i = 0;i < MYTBF_BUFSIZ;++i){
             pthread_mutex_lock(mtx + i);
             if(mf_buf[i])
@@ -133,18 +123,18 @@ static void *th_handler(void* arg){
         }
 
         nanosleep(&ctime,NULL);
-        //再次给running加锁
-        pthread_mutex_lock(&run_mtx);
     }
-    pthread_mutex_unlock(&run_mtx);
     pthread_exit(NULL);
 }
 
 static void destory_tbf(void){
-    int i;
-    pthread_mutex_lock(&run_mtx);
-    running = 0;
-    pthread_mutex_unlock(&run_mtx);
+    int i,err;
+    
+    if(err = pthread_cancel(trd))
+    {
+        fprintf(stderr,"%s\n",strerror(err));
+        exit(1);
+    }
 
     //回收线程TCB
     pthread_join(trd,NULL);
@@ -155,12 +145,10 @@ static void destory_tbf(void){
         free(mf_buf[i]);
         mf_buf[i] = NULL;
     }
-       
+
     //销毁互斥锁
     for(i = 0;i < MYTBF_BUFSIZ;++i)
         pthread_mutex_destroy(mtx + i);
-
-    pthread_mutex_destroy(&run_mtx);
 }
 
 static void init_tbf(void){
@@ -177,15 +165,11 @@ static void init_tbf(void){
     return;
 }
 
-static int max(const int x,const int y){
-    return x >= y ? x : y;
-}
-
 static int min(const int x,const int y){
     return x <= y ? x : y;
 }
 
-static int get_free_pos(){
+static int get_free_pos_unlocked(void){
     int i;
     for(i = 0;i < MYTBF_BUFSIZ;++i){
         pthread_mutex_lock(mtx + i);

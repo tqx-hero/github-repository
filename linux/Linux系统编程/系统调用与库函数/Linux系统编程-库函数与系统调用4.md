@@ -1430,4 +1430,58 @@
 
   
 
+- #### 初始化加载,且在进程生命周期内仅执行一次:
+
+  ```c
+  #include <pthread.h>
+  
+  int pthread_once(pthread_once_t *once_control,
+        void (*init_routine)(void));
+  pthread_once_t once_control = PTHREAD_ONCE_INIT;
+  ```
+
+  进程内任意线程第一次以同一个 `once_control` 调用 `pthread_once()` 时，会无参执行 `init_routine`。后续使用同一个 `once_control` 调用 `pthread_once()`，不会再执行初始化函数。
+
+  当 `pthread_once()` 返回时，`init_routine` 一定已经执行完成。`once_control` 变量用来标记对应的初始化例程是否已经执行过。
+
+  `pthread_once()` **本身不是取消点**。但是，如果 `init_routine` 内部是取消点、并且该线程在 `init_routine` 中被取消，则 `once_control` 的状态表现如同 `pthread_once()` 从未被调用过。
+
+  宏常量 `PTHREAD_ONCE_INIT` 在头文件 `<pthread.h>` 中定义。
+
+  如果 `once_control` 是**自动存储期（栈变量）**，或者没有用 `PTHREAD_ONCE_INIT` 初始化，`pthread_once()` 的行为是未定义的。
+
+  ###### demo:
+
+  以下初始化一次的函数：
+
+  ```c
+  static int random_is_initialized = 0;
+  extern int initialize_random();
+  
+  int random_function()
+  {
+    if (random_is_initialized == 0) {
+        initialize_random();
+        random_is_initialized = 1;
+    }
+    ... /* Operations performed after initialization. */
+  }
+  ```
+
+  可以使用`pthread_once(3)`:
+
+  ```c
+  #include <pthread.h>
+  static pthread_once_t random_is_initialized = PTHREAD_ONCE_INIT;
+  extern int initialize_random();
+  
+  int random_function()
+  {
+    (void) pthread_once(&random_is_initialized, initialize_random);
+    ... /* Operations performed after initialization. */
+  }
+  ```
+
+  
+
 - 
